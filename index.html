@@ -143,6 +143,12 @@ nav button.on{color:var(--berry);font-weight:700;box-shadow:inset 0 3px 0 var(--
     <button class="btn sec" id="bRestaurar">Restaurar de um backup</button>
     <input id="bArq" type="file" accept=".json,application/json" hidden>
   </div>
+  <h2>Fechamento</h2>
+  <div class="card">
+    <label for="bPix" style="margin-top:0">Chave Pix que aparece na mensagem do fechamento</label>
+    <input id="bPix" autocomplete="off" placeholder="Digite sua chave Pix">
+    <button class="btn" id="bPixSalvar">Salvar chave Pix</button>
+  </div>
 </section>
 
 </main>
@@ -169,8 +175,8 @@ const nomeC=x=>x.grupo&&!x.nome.toLowerCase().startsWith(x.grupo.toLowerCase())?
 const grupos=()=>[...new Set(db.doces.map(gr))];
 const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 
-function normaliza(d){d.ajustes=d.ajustes||{};d.clientes.forEach(c=>c.zap=String(c.zap||'').replace(/\D/g,''));return d}
-function carregar(){try{const d=JSON.parse(localStorage.getItem(K));if(d&&d.doces&&d.clientes&&d.vendas)return normaliza(d)}catch(e){}return{doces:[],clientes:[],vendas:[],ajustes:{}}}
+function normaliza(d){d.ajustes=d.ajustes||{};d.config=d.config||{pix:''};d.clientes.forEach(c=>c.zap=String(c.zap||'').replace(/\D/g,''));return d}
+function carregar(){try{const d=JSON.parse(localStorage.getItem(K));if(d&&d.doces&&d.clientes&&d.vendas)return normaliza(d)}catch(e){}return{doces:[],clientes:[],vendas:[],ajustes:{},config:{pix:''}}}
 function salvar(){try{localStorage.setItem(K,JSON.stringify(db))}catch(e){toast('Não consegui salvar. Faça um backup agora.')}}
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
 
@@ -325,6 +331,18 @@ function faixa(){
   return{ini,fim,rot:`${br(ini,1)} a ${br(fim,1)}`,fech:L[i]};
 }
 const grupoDe=v=>{const d=db.doces.find(x=>x.id===v.doceId);return d?gr(d):'Sem grupo'};
+function msgFechamento(cl,vs,f){
+  const dias={};vs.forEach(v=>(dias[v.data]=dias[v.data]||[]).push(v));
+  const bloco=Object.keys(dias).sort().map(d=>`${br(d,1)}\n`+dias[d].map(v=>`• ${v.qtd}× ${v.doce} — ${brl(v.qtd*v.preco)}`).join('\n')).join('\n\n');
+  return `Olá, ${cl.nome.trim().split(/\s+/)[0]}, tudo bem?\nPassando pra deixar o fechamento dos doces do período de ${br(f.ini,1)} a ${br(f.fim,1)}.\n\n${bloco}\n\nTotal a pagar: ${brl(somaV(vs))}\n\nO pagamento pode ser feito via Pix ${db.config.pix}, em dinheiro ou no cartão de crédito. Caso prefira pagar no cartão, é só me pedir o link de pagamento. 💳\n\nDesde já, agradeço pela preferência e pelo carinho com o nosso trabalho! 🤎`;
+}
+function btnFech(id,f){
+  if(rel.t!=='quinzena')return '';
+  const cl=db.clientes.find(x=>x.id===id);if(!cl)return '';
+  if(!db.config.pix)return '<button class="btn p" data-sempix="1">Enviar fechamento no WhatsApp</button>';
+  const vs=db.vendas.filter(v=>v.clienteId===id&&v.status!=='paga'&&v.data>=f.ini&&v.data<=f.fim);
+  return `<a class="btn p" href="${linkZap(cl,msgFechamento(cl,vs,f))}" target="_blank" rel="noopener">Enviar fechamento no WhatsApp</a>`;
+}
 function rRel(){
   const f=faixa(),sel=db.vendas.filter(v=>v.data>=f.ini&&v.data<=f.fim);
   document.querySelectorAll('#rTipos button').forEach(b=>b.classList.toggle('on',b.dataset.r===rel.t));
@@ -340,7 +358,7 @@ function rRel(){
   const C={};
   sel.forEach(v=>{const c=C[v.clienteId]=C[v.clienteId]||{nome:(db.clientes.find(x=>x.id===v.clienteId)||{nome:v.cliente}).nome,p:0,a:0};if(v.status==='paga')c.p+=v.qtd*v.preco;else c.a+=v.qtd*v.preco});
   const cs=Object.entries(C),falta=cs.filter(([,c])=>c.a>0).sort((a,b)=>b[1].a-a[1].a),pagos=cs.filter(([,c])=>c.p>0).sort((a,b)=>b[1].p-a[1].p);
-  $('#rPag').innerHTML='<h2>Falta pagar</h2>'+(falta.length?falta.map(([id,c])=>`<div class="card"><div class="row"><b>${esc(c.nome)}</b><b>${brl(c.a)}</b></div><button class="btn sec p" data-pagar="${id}">Marcar como pago</button></div>`).join(''):'<div class="vazio">Ninguém com pagamento em aberto neste período.</div>')
+  $('#rPag').innerHTML='<h2>Falta pagar</h2>'+(falta.length?falta.map(([id,c])=>`<div class="card"><div class="row"><b>${esc(c.nome)}</b><b>${brl(c.a)}</b></div>${btnFech(id,f)}<button class="btn sec p" data-pagar="${id}">Marcar como pago</button></div>`).join(''):'<div class="vazio">Ninguém com pagamento em aberto neste período.</div>')
     +'<h2>Já pagaram</h2>'+(pagos.length?pagos.map(([id,c])=>`<div class="card row"><span>${esc(c.nome)}</span><b>${brl(c.p)}</b></div>`).join(''):'<div class="vazio">Nenhum pagamento neste período.</div>');
 }
 document.querySelectorAll('#rTipos button').forEach(b=>b.onclick=()=>{rel.t=b.dataset.r;rel.o=0;rRel()});
@@ -354,6 +372,7 @@ $('#rFech').onchange=e=>{
 };
 $('#rFech').onclick=e=>{if(e.target.id==='rFechAuto'){delete db.ajustes[faixa().fech.nom];salvar();rRel()}};
 $('#rPag').onclick=e=>{
+  if(e.target.dataset.sempix)return toast('Cadastre sua chave Pix na aba Backup antes de enviar.');
   const id=e.target.dataset.pagar;if(!id)return;
   const f=faixa(),vs=db.vendas.filter(v=>v.clienteId===id&&v.status!=='paga'&&v.data>=f.ini&&v.data<=f.fim);
   if(!vs.length)return;
@@ -364,6 +383,7 @@ $('#rPag').onclick=e=>{
 /* ---------- Backup ---------- */
 function semBackup(){const u=localStorage.getItem(KB);return !u||(Date.now()-new Date(u))>7*864e5}
 function rBackup(){
+  if(document.activeElement!==$('#bPix'))$('#bPix').value=db.config.pix||'';
   const u=localStorage.getItem(KB);
   $('#bInfo').innerHTML=`<b>${db.vendas.length}</b> vendas, <b>${db.doces.length}</b> doces e <b>${db.clientes.length}</b> clientes guardados.<br>Último backup: ${u?new Date(u).toLocaleDateString('pt-BR'):'nunca'}.`;
 }
@@ -376,6 +396,7 @@ $('#bSalvar').onclick=async()=>{
     localStorage.setItem(KB,new Date().toISOString());toast('Backup salvo.');render();
   }catch(e){if(e.name!=='AbortError')toast('Não consegui gerar o backup.')}
 };
+$('#bPixSalvar').onclick=()=>{db.config.pix=$('#bPix').value.trim();salvar();toast(db.config.pix?'Chave Pix salva.':'Chave Pix removida.');render()};
 $('#bRestaurar').onclick=()=>$('#bArq').click();
 $('#bArq').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -383,7 +404,7 @@ $('#bArq').onchange=async e=>{
     const d=JSON.parse(await f.text());
     if(!(d&&Array.isArray(d.doces)&&Array.isArray(d.clientes)&&Array.isArray(d.vendas)))throw 0;
     if(!confirm(`Restaurar este backup? Os dados atuais serão substituídos por ${d.vendas.length} vendas, ${d.doces.length} doces e ${d.clientes.length} clientes.`))return;
-    db=normaliza(d);salvar();toast('Backup restaurado.');render();
+    const pixAtual=db.config.pix;db=normaliza(d);if(!db.config.pix&&pixAtual)db.config.pix=pixAtual;salvar();toast('Backup restaurado.');render();
   }catch(x){toast('Esse arquivo não é um backup válido.')}
 };
 
