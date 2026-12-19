@@ -149,6 +149,8 @@ nav button.on{color:var(--berry);font-weight:700;box-shadow:inset 0 3px 0 var(--
     <input id="bPix" autocomplete="off" placeholder="Digite sua chave Pix">
     <button class="btn" id="bPixSalvar">Salvar chave Pix</button>
   </div>
+  <h2>Começar do zero</h2>
+  <div class="card" id="zBox"></div>
 </section>
 
 </main>
@@ -380,9 +382,53 @@ $('#rPag').onclick=e=>{
   vs.forEach(v=>{v.status='paga';v.pagoEm=hoje()});salvar();toast('Marcado como pago.');render();
 };
 
+/* ---------- Começar do zero (protegido por senha) ---------- */
+let zTroca=false;
+function hashSimples(t){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return 's'+(4294967296*(2097151&h2)+(h1>>>0)).toString(16)}
+async function hashS(sen,salt){
+  const t=salt+':'+sen;
+  if(window.crypto&&crypto.subtle){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+  return hashSimples(t);
+}
+async function confere(sen){const c=db.config.senha;return !!(c&&sen&&await hashS(sen,c.salt)===c.h)}
+function rZero(){
+  const z=$('#zBox');
+  if(!db.config.senha){
+    z.innerHTML=`<p style="margin-top:0">Para apagar vendas de teste, primeiro crie uma senha. Ela será pedida sempre que você usar esta opção, para ninguém apagar por engano.</p><input id="zS1" type="password" autocomplete="off" placeholder="Crie uma senha"><label for="zS2" style="margin-top:8px"> </label><input id="zS2" type="password" autocomplete="off" placeholder="Repita a senha"><button class="btn" id="zCriar">Salvar senha</button>`;
+  }else if(zTroca){
+    z.innerHTML=`<p style="margin-top:0">Trocar a senha</p><input id="zS0" type="password" autocomplete="off" placeholder="Senha atual"><label for="zS1" style="margin-top:8px"> </label><input id="zS1" type="password" autocomplete="off" placeholder="Nova senha"><label for="zS2" style="margin-top:8px"> </label><input id="zS2" type="password" autocomplete="off" placeholder="Repita a nova senha"><button class="btn" id="zTrocar">Salvar nova senha</button><button class="btn sec" id="zCancelar">Cancelar</button>`;
+  }else{
+    z.innerHTML=`<p style="margin-top:0">Apaga <b>todas as vendas</b> (inclusive pagamentos) e <b>zera o estoque</b> de todos os doces. Seus doces, preços, clientes e a chave Pix continuam. Não tem volta: faça um backup antes.</p><input id="zS" type="password" autocomplete="off" placeholder="Digite a senha"><button class="btn del" id="zApagar">Apagar vendas e zerar estoque</button><button class="lnk" id="zTrocarAbrir">Trocar senha</button>`;
+  }
+}
+$('#zBox').onclick=async e=>{
+  const id=e.target.id;
+  if(id==='zCriar'){
+    const a=$('#zS1').value,b=$('#zS2').value;
+    if(a.length<4)return toast('A senha precisa ter pelo menos 4 caracteres.');
+    if(a!==b)return toast('As duas senhas não são iguais.');
+    const salt=uid()+uid();db.config.senha={salt,h:await hashS(a,salt)};salvar();toast('Senha criada.');rZero();
+  }else if(id==='zApagar'){
+    if(!await confere($('#zS').value))return toast('Senha incorreta.');
+    const n=db.vendas.length;
+    if(!n&&!db.doces.some(d=>d.estoque>0))return toast('Não há nada para apagar.');
+    if(!confirm(`Apagar ${n} venda${n===1?'':'s'} e zerar o estoque de todos os doces? Isso não tem volta.`))return;
+    db.vendas=[];db.doces.forEach(d=>d.estoque=0);salvar();toast('Pronto: vendas apagadas e estoque zerado.');render();
+  }else if(id==='zTrocarAbrir'){zTroca=true;rZero()}
+  else if(id==='zCancelar'){zTroca=false;rZero()}
+  else if(id==='zTrocar'){
+    if(!await confere($('#zS0').value))return toast('A senha atual está incorreta.');
+    const a=$('#zS1').value,b=$('#zS2').value;
+    if(a.length<4)return toast('A nova senha precisa ter pelo menos 4 caracteres.');
+    if(a!==b)return toast('As duas senhas novas não são iguais.');
+    const salt=uid()+uid();db.config.senha={salt,h:await hashS(a,salt)};salvar();zTroca=false;toast('Senha trocada.');rZero();
+  }
+};
+
 /* ---------- Backup ---------- */
 function semBackup(){const u=localStorage.getItem(KB);return !u||(Date.now()-new Date(u))>7*864e5}
 function rBackup(){
+  rZero();
   if(document.activeElement!==$('#bPix'))$('#bPix').value=db.config.pix||'';
   const u=localStorage.getItem(KB);
   $('#bInfo').innerHTML=`<b>${db.vendas.length}</b> vendas, <b>${db.doces.length}</b> doces e <b>${db.clientes.length}</b> clientes guardados.<br>Último backup: ${u?new Date(u).toLocaleDateString('pt-BR'):'nunca'}.`;
@@ -404,7 +450,7 @@ $('#bArq').onchange=async e=>{
     const d=JSON.parse(await f.text());
     if(!(d&&Array.isArray(d.doces)&&Array.isArray(d.clientes)&&Array.isArray(d.vendas)))throw 0;
     if(!confirm(`Restaurar este backup? Os dados atuais serão substituídos por ${d.vendas.length} vendas, ${d.doces.length} doces e ${d.clientes.length} clientes.`))return;
-    const pixAtual=db.config.pix;db=normaliza(d);if(!db.config.pix&&pixAtual)db.config.pix=pixAtual;salvar();toast('Backup restaurado.');render();
+    const pixAtual=db.config.pix,senhaAtual=db.config.senha;db=normaliza(d);if(!db.config.pix&&pixAtual)db.config.pix=pixAtual;if(!db.config.senha&&senhaAtual)db.config.senha=senhaAtual;salvar();toast('Backup restaurado.');render();
   }catch(x){toast('Esse arquivo não é um backup válido.')}
 };
 
