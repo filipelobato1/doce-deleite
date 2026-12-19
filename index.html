@@ -103,7 +103,7 @@ nav button.on{color:var(--berry);font-weight:700}
   <h1>Clientes</h1>
   <div class="card">
     <label for="cNome" style="margin-top:0">Nome</label><input id="cNome" autocomplete="off">
-    <label for="cZap">WhatsApp (com DDD)</label><input id="cZap" inputmode="tel" placeholder="19 99999-9999">
+    <label for="cZap">WhatsApp (só números, com DDD)</label><input id="cZap" inputmode="numeric" placeholder="19999999999">
     <button class="btn" id="cSalvar">Salvar cliente</button>
     <button class="btn sec" id="cCancelar" hidden>Cancelar edição</button>
     <button class="btn del" id="cExcluir" hidden>Excluir cliente</button>
@@ -146,7 +146,8 @@ const nomeC=x=>x.grupo&&!x.nome.toLowerCase().startsWith(x.grupo.toLowerCase())?
 const grupos=()=>[...new Set(db.doces.map(gr))];
 const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 
-function carregar(){try{const d=JSON.parse(localStorage.getItem(K));if(d&&d.doces&&d.clientes&&d.vendas)return d}catch(e){}return{doces:[],clientes:[],vendas:[]}}
+function normaliza(d){d.clientes.forEach(c=>c.zap=String(c.zap||'').replace(/\D/g,''));return d}
+function carregar(){try{const d=JSON.parse(localStorage.getItem(K));if(d&&d.doces&&d.clientes&&d.vendas)return normaliza(d)}catch(e){}return{doces:[],clientes:[],vendas:[]}}
 function salvar(){try{localStorage.setItem(K,JSON.stringify(db))}catch(e){toast('Não consegui salvar. Faça um backup agora.')}}
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
 
@@ -263,9 +264,9 @@ $('#cLista').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;cons
 function limpaC(){edC=null;$('#cNome').value=$('#cZap').value='';rClientes()}
 $('#cCancelar').onclick=limpaC;
 $('#cSalvar').onclick=()=>{
-  const nome=$('#cNome').value.trim(),zap=$('#cZap').value.trim();
+  const nome=$('#cNome').value.trim(),zap=$('#cZap').value.replace(/\D/g,'');
   if(!nome)return toast('Digite o nome do cliente.');
-  if(zap.replace(/\D/g,'').length<10)return toast('Digite o WhatsApp com DDD.');
+  if(zap.length<10)return toast('Digite o WhatsApp com DDD, só números.');
   const x=edC&&db.clientes.find(y=>y.id===edC);
   if(x){x.nome=nome;x.zap=zap}else db.clientes.push({id:uid(),nome,zap});
   salvar();toast('Cliente salvo.');limpaC();render();
@@ -294,11 +295,11 @@ $('#bArq').onchange=async e=>{
     const d=JSON.parse(await f.text());
     if(!(d&&Array.isArray(d.doces)&&Array.isArray(d.clientes)&&Array.isArray(d.vendas)))throw 0;
     if(!confirm(`Restaurar este backup? Os dados atuais serão substituídos por ${d.vendas.length} vendas, ${d.doces.length} doces e ${d.clientes.length} clientes.`))return;
-    db=d;salvar();toast('Backup restaurado.');render();
+    db=normaliza(d);salvar();toast('Backup restaurado.');render();
   }catch(x){toast('Esse arquivo não é um backup válido.')}
 };
 
-render();
+salvar();render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
