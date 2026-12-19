@@ -174,6 +174,7 @@ const num=s=>parseFloat(String(s).replace(',','.'));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gr=x=>x.grupo||'Sem grupo';
 const nomeC=x=>x.grupo&&!x.nome.toLowerCase().startsWith(x.grupo.toLowerCase())?`${x.grupo} · ${x.nome}`:x.nome;
+const clientesOrd=()=>[...db.clientes].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
 const grupos=()=>[...new Set(db.doces.map(gr))];
 const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 
@@ -190,7 +191,7 @@ function render(){rVender();rDoces();rClientes();rRel();rBackup()}
 /* ---------- Vender ---------- */
 function rVender(){
   const c=$('#vCli'),d=$('#vDoce'),cv=c.value,dv=d.value;
-  c.innerHTML=db.clientes.length?db.clientes.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join(''):'<option value="">Cadastre um cliente na aba Clientes</option>';
+  c.innerHTML=db.clientes.length?'<option value="">Escolha o cliente</option>'+clientesOrd().map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join(''):'<option value="">Cadastre um cliente na aba Clientes</option>';
   d.innerHTML=db.doces.length?grupos().map(g=>`<optgroup label="${esc(g)}">${db.doces.filter(x=>gr(x)===g).map(x=>`<option value="${x.id}">${esc(nomeC(x))} — ${brl(x.preco)} (estoque ${x.estoque})</option>`).join('')}</optgroup>`).join(''):'<option value="">Cadastre um doce na aba Doces</option>';
   if(db.clientes.some(x=>x.id===cv))c.value=cv;
   if(db.doces.some(x=>x.id===dv))d.value=dv;
@@ -233,10 +234,11 @@ $('#menos').onclick=()=>{if(qtd>1)qtd--;$('#qtd').textContent=qtd;total()};
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{status=b.dataset.s;rVender()});
 $('#lancar').onclick=()=>{
   const cl=db.clientes.find(x=>x.id===$('#vCli').value),dc=db.doces.find(x=>x.id===$('#vDoce').value);
-  if(!cl||!dc)return toast('Escolha o cliente e o doce.');
+  if(!cl)return toast('Escolha o cliente.');
+  if(!dc)return toast('Escolha o doce.');
   if(qtd>dc.estoque)return toast(dc.estoque>0?`Estoque insuficiente: restam ${dc.estoque}.`:'Esse doce está sem estoque.');
   db.vendas.push({id:uid(),data:$('#vData').value||hoje(),clienteId:cl.id,cliente:cl.nome,doceId:dc.id,grupo:dc.grupo||'',doce:nomeC(dc),qtd,preco:dc.preco,status});
-  dc.estoque-=qtd;salvar();qtd=1;toast('Venda lançada.');render();
+  dc.estoque-=qtd;salvar();qtd=1;$('#vCli').value='';toast('Venda lançada.');render();
 };
 $('#hoje').onclick=e=>{
   const id=e.target.dataset.del;if(!id)return;
@@ -287,7 +289,7 @@ $('#eSalvar').onclick=()=>{
 
 /* ---------- Clientes ---------- */
 function rClientes(){
-  $('#cLista').innerHTML=db.clientes.length?db.clientes.map(x=>`<div class="card"><button class="item row" data-id="${x.id}"><div>${esc(x.nome)}<small>${esc(x.zap)}</small></div></button></div>`).join(''):'<div class="vazio">Nenhum cliente cadastrado ainda.</div>';
+  $('#cLista').innerHTML=db.clientes.length?clientesOrd().map(x=>`<div class="card"><button class="item row" data-id="${x.id}"><div>${esc(x.nome)}<small>${esc(x.zap)}</small></div></button></div>`).join(''):'<div class="vazio">Nenhum cliente cadastrado ainda.</div>';
   $('#cCancelar').hidden=$('#cExcluir').hidden=!edC;
   $('#cSalvar').textContent=edC?'Salvar alterações':'Salvar cliente';
 }
